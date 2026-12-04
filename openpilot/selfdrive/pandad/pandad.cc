@@ -68,7 +68,7 @@ void can_send_thread(Panda *panda, bool fake_send) {
   subscriber->setTimeout(100);
 
   // run as fast as messages come in
-  while (!do_exit) {
+  while (!do_exit && panda->connected()) {
     std::unique_ptr<Message> msg(subscriber->receive());
     if (!msg) {
       continue;
@@ -367,7 +367,7 @@ void pandad_run(Panda *panda) {
   bool always_offroad = false;
 
   // Main loop: receive CAN first, then process lower priority panda and peripheral state.
-  while (!do_exit) {
+  while (!do_exit && panda->connected()) {
     can_recv(panda, &pm);
 
     // Process peripheral state at 20 Hz
