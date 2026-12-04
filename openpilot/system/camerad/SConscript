@@ -80,6 +80,9 @@ if arch == "ka2_arm64":
     '/usr/include/rkaiq/algos/anr/tnr_md',
   ])
   ka2_env.Append(CCFLAGS=['-Os'])
+  # librkaiq.so ships in /usr/lib on the KA2 image; list it so SConstruct's
+  # vendored-library check can resolve it
+  ka2_env.Append(LIBPATH=['/usr/lib'])
   ka2_src = ['ka2/main.cc', 'ka2/camera/rk.cc', 'ka2/camera/common.cc',
              'ka2/sensor/ox03c10.cc',
              'ka2/isp/userspace.cc', 'ka2/isp/camera_backend.cc']
