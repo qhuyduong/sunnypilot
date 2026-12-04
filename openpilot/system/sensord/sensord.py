@@ -16,8 +16,12 @@ from openpilot.system.sensord.sensors.i2c_sensor import Sensor
 from openpilot.system.sensord.sensors.lsm6ds3_accel import LSM6DS3_Accel
 from openpilot.system.sensord.sensors.lsm6ds3_gyro import LSM6DS3_Gyro
 from openpilot.system.sensord.sensors.lsm6ds3_temp import LSM6DS3_Temp
+from openpilot.system.sensord.sensors.icm42670_accel import ICM42670_Accel
+from openpilot.system.sensord.sensors.icm42670_gyro import ICM42670_Gyro
+from openpilot.system.sensord.sensors.icm42670_temp import ICM42670_Temp
+from openpilot.common.hardware import KA2
 
-I2C_BUS_IMU = 1
+I2C_BUS_IMU = 3 if KA2 else 1
 
 def interrupt_loop(sensors: list[tuple[Sensor, str, bool]], event) -> None:
   pm = messaging.PubMaster([service for sensor, service, interrupt in sensors if interrupt])
@@ -93,11 +97,19 @@ def main() -> None:
   # above the realtime processes that float over cores 0-3, they land on core 2 when AGNOS keeps 0 and 1 busy
   config_realtime_process([2, ], 10)
 
-  sensors_cfg = [
-    (LSM6DS3_Accel(I2C_BUS_IMU), "accelerometer", True),
-    (LSM6DS3_Gyro(I2C_BUS_IMU), "gyroscope", True),
-    (LSM6DS3_Temp(I2C_BUS_IMU), "temperatureSensor", False),
-  ]
+  if KA2:
+    # Kommu KA2: ICM42670 with no data-ready interrupt wired, so everything is polled
+    sensors_cfg = [
+      (ICM42670_Accel(I2C_BUS_IMU), "accelerometer", False),
+      (ICM42670_Gyro(I2C_BUS_IMU), "gyroscope", False),
+      (ICM42670_Temp(I2C_BUS_IMU), "temperatureSensor", False),
+    ]
+  else:
+    sensors_cfg = [
+      (LSM6DS3_Accel(I2C_BUS_IMU), "accelerometer", True),
+      (LSM6DS3_Gyro(I2C_BUS_IMU), "gyroscope", True),
+      (LSM6DS3_Temp(I2C_BUS_IMU), "temperatureSensor", False),
+    ]
 
   # Reset sensors
   for sensor, _, _ in sensors_cfg:
@@ -108,9 +120,9 @@ def main() -> None:
 
   # Initialize sensors
   exit_event = threading.Event()
-  threads = [
-    threading.Thread(target=interrupt_loop, args=(sensors_cfg, exit_event), daemon=True)
-  ]
+  threads = []
+  if any(interrupt for _, _, interrupt in sensors_cfg):
+    threads.append(threading.Thread(target=interrupt_loop, args=(sensors_cfg, exit_event), daemon=True))
   for sensor, service, interrupt in sensors_cfg:
     try:
       sensor.init()

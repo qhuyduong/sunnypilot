@@ -18,7 +18,7 @@ import time
 from setproctitle import setproctitle
 
 import openpilot.cereal.messaging as messaging
-from openpilot.common.hardware import COMMA_HARDWARE
+from openpilot.common.hardware import COMMA_HARDWARE, KA2
 from openpilot.selfdrive.modeld.helpers import chestnut_present, wait_for_chestnut
 from openpilot.cereal import log
 from opendbc.car.structs import car
@@ -116,8 +116,16 @@ class ModelState(ModelStateBase):
     jits = load_model(pkl_path, extend=fused_with_warp(cam_w, cam_h, self.chestnut))
 
     metadata = jits['metadata']
-    self.WARP_DEV = metadata.get('warp_dev', 'QCOM') if COMMA_HARDWARE else 'CPU'
-    self.DEV = ('AMD' if self.chestnut else 'QCOM') if COMMA_HARDWARE else 'CPU'
+    if COMMA_HARDWARE:
+      self.WARP_DEV = metadata.get('warp_dev', 'QCOM')
+      self.DEV = 'AMD' if self.chestnut else 'QCOM'
+    elif KA2:
+      # Mali GPU through OpenCL
+      self.WARP_DEV = metadata.get('warp_dev', 'CL')
+      self.DEV = 'CL'
+    else:
+      self.WARP_DEV = 'CPU'
+      self.DEV = 'CPU'
     self.QUEUE_DEV = self.DEV
     self.adapter = get_model_adapter(jits, cam_w, cam_h, self.DEV, self.QUEUE_DEV, self.WARP_DEV, self.chestnut)
     self.vision_output_slices = self.adapter.vision_output_slices

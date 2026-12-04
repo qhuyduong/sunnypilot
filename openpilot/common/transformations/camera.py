@@ -50,6 +50,9 @@ _ar_ox_fisheye = CameraConfig(1928, 1208, 567.0)  # focal length probably wrong?
 _os_fisheye = CameraConfig(2688 // 2, 1520 // 2, 567.0 / 4 * 3)
 _ar_ox_config = DeviceCameraConfig(CameraConfig(1928, 1208, 2648.0), _ar_ox_fisheye, _ar_ox_fisheye)
 _os_config = DeviceCameraConfig(CameraConfig(2688 // 2, 1520 // 2, 1522.0 * 3 / 4), _os_fisheye, _os_fisheye)
+# Kommu KA2: OX03C10 sensors read out at 1920x1200 by the RK3588 ISP, comma AR/OX optics
+_ka2_fisheye = CameraConfig(1920, 1200, 567.0)
+_ka2_config = DeviceCameraConfig(CameraConfig(1920, 1200, 2648.0), _ka2_fisheye, _ka2_fisheye)
 _neo_config = DeviceCameraConfig(CameraConfig(1164, 874, 910.0), CameraConfig(816, 612, 650.0), _NoneCameraConfig())
 
 DEVICE_CAMERAS: dict[tuple[str, str], DeviceCameraConfig] = {
@@ -69,6 +72,8 @@ DEVICE_CAMERAS: dict[tuple[str, str], DeviceCameraConfig] = {
 }
 prods = itertools.product(('tici', 'tizi', 'mici'), (('ar0231', _ar_ox_config), ('ox03c10', _ar_ox_config), ('os04c10', _os_config)))
 DEVICE_CAMERAS.update({(d, c[0]): c[1] for d, c in prods})
+
+DEVICE_CAMERAS[("ka2", "ox03c10")] = _ka2_config
 
 # device/mesh : x->forward, y-> right, z->down
 # view : x->right, y->down, z->forward

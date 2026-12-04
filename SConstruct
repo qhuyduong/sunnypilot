@@ -14,6 +14,9 @@ from SCons.Defaults import _stripixes
 
 COMMA_HARDWARE = os.path.isfile('/AGNOS')
 
+# Kommu KA2 (Rockchip RK3588), keep in sync with openpilot/common/hardware/__init__.py
+KA2 = not COMMA_HARDWARE and os.path.isfile('/KA2')
+
 SCons.Warnings.warningAsException(True)
 
 Decider('MD5-timestamp')
@@ -50,8 +53,11 @@ if platform.system() == "Darwin":
   arch = "Darwin"
 elif arch == "aarch64" and COMMA_HARDWARE:
   arch = "comma_arm64"
+elif arch == "aarch64" and KA2:
+  arch = "ka2_arm64"
 assert arch in [
   "comma_arm64",  # linux comma hardware (AGNOS) arm64
+  "ka2_arm64",    # linux Kommu KA2 (Rockchip RK3588) arm64
   "aarch64",      # linux pc arm64
   "x86_64",       # linux pc x64
   "Darwin",       # macOS arm64 (x86 not supported)
@@ -122,7 +128,7 @@ env = Environment(
     "-O2",
     "-Wunused",
     "-Werror",
-    "-Wshadow" if arch in ("Darwin", "comma_arm64") else "-Wshadow=local",
+    "-Wshadow" if arch in ("Darwin", "comma_arm64", "ka2_arm64") else "-Wshadow=local",
     "-Wno-unknown-warning-option",
     "-Wno-inconsistent-missing-override",
     "-Wno-c99-designator",
@@ -171,6 +177,16 @@ if arch == "comma_arm64":
     "/usr/lib/aarch64-linux-gnu",
   ])
   arch_flags = ["-D__COMMA_HARDWARE__", "-mcpu=cortex-a57"]
+  env.Append(CCFLAGS=arch_flags)
+  env.Append(CXXFLAGS=arch_flags)
+elif arch == "ka2_arm64":
+  # KA2 RK3588: 4x Cortex-A76 + 4x Cortex-A55, both ARMv8.2-A
+  env["CC"] = "clang"
+  env["CXX"] = "clang++"
+  env.Append(LIBPATH=[
+    "/usr/lib/aarch64-linux-gnu",
+  ])
+  arch_flags = ["-D__KA2__", "-march=armv8.2-a+fp16+dotprod+crypto", "-mtune=cortex-a76"]
   env.Append(CCFLAGS=arch_flags)
   env.Append(CXXFLAGS=arch_flags)
 elif arch == "Darwin":
@@ -280,7 +296,7 @@ SConscript([
   'openpilot/system/loggerd/SConscript',
 ])
 
-if arch == "comma_arm64":
+if arch in ("comma_arm64", "ka2_arm64"):
   SConscript(['openpilot/system/camerad/SConscript'])
 
 # Build selfdrive
@@ -293,7 +309,7 @@ SConscript([
 ])
 
 # Build desktop-only tools
-if GetOption('extras') and arch != "comma_arm64":
+if GetOption('extras') and arch not in ("comma_arm64", "ka2_arm64"):
   SConscript([
     'openpilot/tools/replay/SConscript',
     'openpilot/tools/cabana/SConscript',

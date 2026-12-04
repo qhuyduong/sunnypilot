@@ -184,6 +184,7 @@ struct InitData {
     pc @5;
     tizi @6;  # comma 3X
     mici @7;  # comma four
+    ka2 @8;  # Kommu KA2 (Rockchip RK3588)
   }
 
   deprecated :group {
@@ -628,6 +629,7 @@ struct PandaState @0xa7649e2575e4591e {
     redPandaV2 @8;
     tres @9;
     cuatro @10;
+    kedua @11;  # Kommu KA2 internal panda
   }
 
   enum HarnessStatus {

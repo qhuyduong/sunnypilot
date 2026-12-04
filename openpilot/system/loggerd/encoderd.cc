@@ -13,6 +13,9 @@
 #ifdef __COMMA_HARDWARE__
 #include "system/loggerd/encoder/v4l_encoder.h"
 #define Encoder V4LEncoder
+#elif defined(__KA2__)
+#include "system/loggerd/encoder/mpp_encoder.h"
+#define Encoder MppEncoder
 #else
 #include "system/loggerd/encoder/ffmpeg_encoder.h"
 #define Encoder FfmpegEncoder

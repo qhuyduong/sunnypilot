@@ -15,7 +15,12 @@
 #include "system/loggerd/logger.h"
 
 constexpr int MAIN_FPS = 20;
-const auto MAIN_ENCODE_TYPE = Hardware::PC() ? cereal::EncodeIndex::Type::BIG_BOX_LOSSLESS : cereal::EncodeIndex::Type::FULL_H_E_V_C;
+// comma hardware (V4L2) and KA2 (MPP) encode HEVC; everything else goes through FfmpegEncoder (lossless)
+#if defined(__COMMA_HARDWARE__) || defined(__KA2__)
+const auto MAIN_ENCODE_TYPE = cereal::EncodeIndex::Type::FULL_H_E_V_C;
+#else
+const auto MAIN_ENCODE_TYPE = cereal::EncodeIndex::Type::BIG_BOX_LOSSLESS;
+#endif
 #define NO_CAMERA_PATIENCE 500  // fall back to time-based rotation if all cameras are dead
 
 #define INIT_ENCODE_FUNCTIONS(encode_type)                                \

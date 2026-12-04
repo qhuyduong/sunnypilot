@@ -6,6 +6,12 @@ frameworks = []
 src = ['logger.cc', 'zstd_writer.cc', 'video_writer.cc', 'encoder/encoder.cc', 'encoder/jpeg_encoder.cc']
 if arch == "comma_arm64":
   src += ['clip_encoder.cc', 'encoder/v4l_encoder.cc', 'encoder/v4l_decoder.cc']
+elif arch == "ka2_arm64":
+  # Rockchip MPP + RGA from the KA2 OS image
+  src += ['encoder/mpp_encoder.cc']
+  libs += ['rockchip_mpp', 'rga']
+  env = env.Clone()
+  env.Append(CPPPATH=['/usr/include/rockchip', '/usr/local/include/rockchip'])
 else:
   src += ['encoder/ffmpeg_encoder.cc']
   if arch == "Darwin":
