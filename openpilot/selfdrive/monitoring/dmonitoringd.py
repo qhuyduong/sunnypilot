@@ -3,6 +3,10 @@ import openpilot.cereal.messaging as messaging
 from openpilot.common.params import Params
 from openpilot.common.realtime import config_realtime_process
 from openpilot.selfdrive.monitoring.policy import DriverMonitoring
+from openpilot.common.hardware import KA2
+
+# The KA2 runs the driver monitoring model below 20 Hz. Accept down to 5 Hz.
+KA2_DM_MAX_DT_S = 1.0 / 5.0
 
 
 def dmonitoringd_thread():
@@ -15,6 +19,7 @@ def dmonitoringd_thread():
 
   DM = DriverMonitoring(rhd_saved=params.get_bool("IsRhdDetected"), always_on=params.get_bool("AlwaysOnDM"))
   demo_mode=False
+  last_driverstate_t = None
 
   # 20Hz <- dmonitoringmodeld
   while True:
@@ -23,7 +28,15 @@ def dmonitoringd_thread():
       # iterate when model has new output
       continue
 
-    valid = sm.all_checks()
+    if KA2:
+      # keep the alive and valid checks, but replace the frequency check with a 5 Hz minimum
+      valid = sm.all_alive() and sm.all_valid()
+      cur_driverstate_t = sm.logMonoTime['driverStateV2'] * 1e-9
+      if last_driverstate_t is not None:
+        valid = valid and (cur_driverstate_t - last_driverstate_t) <= KA2_DM_MAX_DT_S
+      last_driverstate_t = cur_driverstate_t
+    else:
+      valid = sm.all_checks()
     if demo_mode and sm.valid['driverStateV2']:
       DM.run_step(sm, demo=True)
     elif valid:

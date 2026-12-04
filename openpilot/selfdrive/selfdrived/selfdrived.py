@@ -24,7 +24,7 @@ from openpilot.selfdrive.selfdrived.state import StateMachine
 from openpilot.selfdrive.selfdrived.alertmanager import AlertManager, set_offroad_alert
 
 from openpilot.common.version import get_build_metadata
-from openpilot.common.hardware import HARDWARE
+from openpilot.common.hardware import HARDWARE, KA2
 
 from openpilot.sunnypilot.mads.mads import ModularAssistiveDrivingSystem
 from openpilot.sunnypilot import get_sanitize_int_param
@@ -103,13 +103,19 @@ class SelfdriveD:
     if REPLAY:
       # no vipc in replay will make them ignored anyways
       ignore += ['narrowRoadCameraState', 'wideRoadCameraState']
+
+    ignore_avg_freq = list(ignore)
+    if KA2:
+      # the KA2 runs driver monitoring below the nominal rate; dmonitoringd checks it is at least 5 Hz
+      ignore_avg_freq += ['driverMonitoringState']
+
     self.sm = messaging.SubMaster(['deviceState', 'pandaStates', 'peripheralState', 'modelV2', 'extrinsicsCalibration',
                                    'carOutput', 'driverMonitoringState', 'longitudinalPlan', 'deviceMotion', 'lateralDelay',
                                    'managerState', 'vehicleParameters', 'radarState', 'lateralTorqueParameters',
                                    'controlsState', 'carControl', 'driverAssistance', 'alertDebug', 'userBookmark',
                                    'lateralManeuverPlan', 'modelDataV2SP', 'longitudinalPlanSP'] + \
                                    self.camera_packets + self.sensor_packets + self.gps_packets,
-                                  ignore_alive=ignore, ignore_avg_freq=ignore,
+                                  ignore_alive=ignore, ignore_avg_freq=ignore_avg_freq,
                                   ignore_valid=ignore, frequency=int(1/DT_CTRL))
 
     # read params
@@ -307,8 +313,8 @@ class SelfdriveD:
     if self.sm['deviceState'].memoryUsagePercent > 90 and not SIMULATION:
       self.events.add(EventName.lowMemory)
 
-    # Alert if fan isn't spinning for 5 seconds
-    if self.sm['peripheralState'].pandaType != log.PandaState.PandaType.unknown:
+    # Alert if fan isn't spinning for 5 seconds (the KA2 has no fan)
+    if self.sm['peripheralState'].pandaType not in (log.PandaState.PandaType.unknown, log.PandaState.PandaType.kedua):
       if self.sm['peripheralState'].fanSpeedRpm < 500 and self.sm['deviceState'].fanSpeedPercentDesired > 50:
         # allow enough time for the fan controller in the panda to recover from stalls
         if (self.sm.frame - self.last_functional_fan_frame) * DT_CTRL > 15.0:
@@ -536,8 +542,15 @@ class SelfdriveD:
 
     if not self.initialized:
       all_valid = CS.canValid and self.sm.all_checks()
-      timed_out = self.sm.frame * DT_CTRL > 6.
-      if all_valid or timed_out or (SIMULATION and not REPLAY):
+      timed_out = self.sm.frame * DT_CTRL > (30. if KA2 else 6.)
+      can_initialize = all_valid or (SIMULATION and not REPLAY)
+      if KA2:
+        # the KA2 is slow to start; on timeout, still wait for the road camera and pose
+        can_initialize = can_initialize or (timed_out and self.sm.alive['narrowRoadCameraState'] and
+                                            self.sm.alive['deviceMotion'] and self.sm.valid['deviceMotion'])
+      else:
+        can_initialize = can_initialize or timed_out
+      if can_initialize:
         available_streams = VisionIpcClient.available_streams("camerad", block=False)
         if VisionStreamType.VISION_STREAM_NARROW_ROAD not in available_streams:
           self.sm.ignore_alive.append('narrowRoadCameraState')
