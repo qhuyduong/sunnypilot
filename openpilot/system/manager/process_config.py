@@ -131,7 +131,9 @@ procs = [
 
   PythonProcess("sensord", "openpilot.system.sensord.sensord", only_onroad, enabled=not PC),
   PythonProcess("ui", "openpilot.selfdrive.ui.ui", always_run, enabled=not KA2),  # KA2 has no display
-  PythonProcess("indicatord", "openpilot.common.hardware.ka2.status_led.indicatord", always_run, enabled=KA2),
+  # status LEDs are a WS2812 strip on SPI3; skip on KA2 images without the spidev node
+  PythonProcess("indicatord", "openpilot.common.hardware.ka2.indicatord", always_run,
+                enabled=KA2 and os.path.exists("/dev/spidev3.0")),
   PythonProcess("appbridged", "openpilot.selfdrive.appbridged.appbridged", always_run, enabled=KA2),
   PythonProcess("soundd", "openpilot.selfdrive.ui.soundd", driverview),
   PythonProcess("locationd", "openpilot.selfdrive.locationd.locationd", only_onroad),
