@@ -13,6 +13,7 @@
 #  - The Kommu remote support tunnel is dropped.
 import json
 import math
+import os
 import re
 import subprocess
 import threading
@@ -38,7 +39,16 @@ from openpilot.selfdrive.appbridged.video_scanner import validate_storage
 MESSAGE_HZ = 16  # Visualisation BLE loop rate
 params = Params()
 
-DONGLE_ID = params.get("DongleId") or ""
+
+def get_app_dongle_id() -> str:
+  """The companion app addresses the device by its Kommu dongle ID. Kommu's image puts that ID in
+  the hostname (kommu-<id>); sunnypilot's own DongleId comes from comma registration and doesn't match."""
+  if (hostname := os.uname().nodename).startswith("kommu-"):
+    return hostname.removeprefix("kommu-")
+  return params.get("DongleId") or ""
+
+
+DONGLE_ID = get_app_dongle_id()
 
 # BLE Channel IDs
 CHANNEL_VISUALISATION = 0x01
