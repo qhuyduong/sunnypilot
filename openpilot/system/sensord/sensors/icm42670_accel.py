@@ -56,13 +56,9 @@ class ICM42670_Accel(Sensor):
     zr = s * x_raw + c * z_raw
     event = log.SensorEventData.new_message()
     event.timestamp = ts
-    event.version = 1
-    event.sensor = 1
-    event.type = 1
     event.source = self.source
     a = event.init("acceleration")
     a.v = [xr, y_raw, zr]
-    a.status = 1
     return event
 
   def shutdown(self) -> None:

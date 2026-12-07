@@ -316,6 +316,7 @@ struct SensorEventData {
     rpr0521 @9;
     lsm6ds3trc @10;
     mmc5603nj @11;
+    icm42670 @12;  # Kommu KA2; same ordinal as bukapilot
   }
 
   # formerly based on android sensor_event_t

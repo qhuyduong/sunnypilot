@@ -104,13 +104,9 @@ class ICM42670_Gyro(Sensor):
 
     event = log.SensorEventData.new_message()
     event.timestamp = ts
-    event.version = 1
-    event.sensor = 5
-    event.type = 16
     event.source = self.source
     g = event.init("gyroUncalibrated")
     g.v = [gx, gy_raw, gz]
-    g.status = 1
     return event
 
   def shutdown(self) -> None:
