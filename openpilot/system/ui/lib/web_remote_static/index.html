@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#000000">
+  <title>sunnypilot</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon-192.png">
+  <style id="fps-style">
+    html, body { margin: 0; height: 100%; background: #000; overflow: hidden; touch-action: none;
+                 -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+    canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+    #status { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+              color: #ccc; font: 16px system-ui, sans-serif; text-align: center; padding: 24px; pointer-events: none; }
+    #status.hidden { display: none; }
+    #status a { color: #8cf; pointer-events: auto; }
+    #fps { position: fixed; top: max(6px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right));
+           padding: 2px 6px; border-radius: 4px; background: rgba(0,0,0,0.55); color: #8f8;
+           font: 12px ui-monospace, monospace; pointer-events: none; white-space: pre; }
+    #fps[hidden] { display: none; }
+    #setup { margin-top: 16px; max-width: 520px; font-size: 14px; color: #999; line-height: 1.5; }
+  </style>
+</head>
+<body>
+  <canvas id="screen"></canvas>
+  <div id="fps" hidden></div>
+  <div id="status">
+    <div id="message">Connecting…</div>
+    <div id="setup" hidden>
+      To install as an app, this page must be opened over HTTPS with the board's certificate trusted:<br>
+      1. <a href="/ca.crt">Download the board's CA certificate</a>, then install it in Android Settings →
+      Security → Encryption &amp; credentials → Install a certificate → CA certificate.<br>
+      2. Open <a id="https-link" href="#"></a> and choose "Install app" from Chrome's menu.
+    </div>
+  </div>
+  <script src="/app.js?v=2"></script>
+</body>
+</html>

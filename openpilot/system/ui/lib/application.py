@@ -43,6 +43,8 @@ GRID_SIZE = int(os.getenv("GRID", "0"))
 PROFILE_RENDER = int(os.getenv("PROFILE_RENDER", "0"))
 PROFILE_STATS = int(os.getenv("PROFILE_STATS", "100"))  # Number of functions to show in profile output
 RECORD = os.getenv("RECORD") == "1"
+# stream the UI to browsers and take their touches as input (see web_remote.py); use with RAYLIB_BACKEND=headless
+WEB_REMOTE = os.getenv("WEB_REMOTE") == "1"
 RECORD_OUTPUT = str(Path(os.getenv("RECORD_OUTPUT", "output")).with_suffix(".mp4"))
 RECORD_QUALITY = int(os.getenv("RECORD_QUALITY", "23"))  # Dynamic bitrate quality level (CRF); 0 is lossless (bigger size), max is 51, default is 23 for x264
 RECORD_BITRATE = os.getenv("RECORD_BITRATE", "")  # Target bitrate e.g. "2000k" (overrides RECORD_QUALITY when set)
@@ -220,6 +222,7 @@ class GuiApplication(GuiApplicationExt):
     self._ffmpeg_queue: queue.Queue | None = None
     self._ffmpeg_thread: threading.Thread | None = None
     self._ffmpeg_stop_event: threading.Event | None = None
+    self._web_remote = None
     self._textures: dict[str, rl.Texture] = {}
     self._target_fps: int = _DEFAULT_FPS
     self._last_fps_log_time: float = time.monotonic()
@@ -333,6 +336,12 @@ class GuiApplication(GuiApplicationExt):
       self._load_fonts()
       self._patch_text_functions()
       self._patch_scissor_mode()
+
+      if WEB_REMOTE:
+        from openpilot.system.ui.lib.web_remote import WebRemote
+        # replaces raylib's input functions, so it must be up before the touch thread polls them
+        self._web_remote = WebRemote(self._scaled_width, self._scaled_height, self._scale)
+        self._web_remote.start()
 
       if not PC:
         self._mouse.start()
@@ -605,7 +614,8 @@ class GuiApplication(GuiApplicationExt):
             self._last_mouse_event = mouse_event
 
         # Skip rendering when screen is off
-        if not self._should_render:
+        # with the web remote, nobody sees a frame while no browser is connected
+        if not self._should_render or (self._web_remote is not None and not self._web_remote.has_clients()):
           if PC:
             rl.poll_input_events()
           time.sleep(1 / self._target_fps)
@@ -639,6 +649,9 @@ class GuiApplication(GuiApplicationExt):
 
         if self._dim_color.a > 0:
           rl.draw_rectangle(0, 0, self._scaled_width, self._scaled_height, self._dim_color)
+
+        if self._web_remote is not None:
+          self._web_remote.capture()
 
         if RECORD and self._ffmpeg_queue is not None:
           self._ffmpeg_queue.put(rl.cpu.screen().tobytes())  # Async write via background thread
