@@ -1,4 +1,5 @@
 import math
+import os
 import numpy as np
 import time
 import wave
@@ -61,6 +62,10 @@ sound_list: dict[int, tuple[str, int | None, float]] = {
   **sound_list_sp,
 }
 
+# Spoken reasons for a refused engagement (from Kommu's bukapilot): events/<eventName>.wav replaces the refuse
+# chime when the refusing alert's event has one
+VOICE_DIR = BASEDIR + "/openpilot/selfdrive/assets/sounds/events/"
+
 # sunnypilot: immediate warnings ramp up in volume, without upstream's switch to a max sound
 RAMP_ALERTS = (AudibleAlert.warningImmediateSystem, AudibleAlert.warningImmediateUser)
 
@@ -82,6 +87,7 @@ class Soundd(QuietMode):
     self.load_sounds()
 
     self.current_alert = AudibleAlert.none
+    self.refuse_sound = self.loaded_sounds[AudibleAlert.refuse]  # what plays for AudibleAlert.refuse: chime or voice
     self.current_volume = MIN_VOLUME
     self.current_sound_frame = 0
 
@@ -93,20 +99,35 @@ class Soundd(QuietMode):
 
     self.spl_filter_weighted = FirstOrderFilter(0, 2.5, FILTER_DT, initialized=False)
 
+  @staticmethod
+  def load_wav(path: str) -> np.ndarray:
+    with wave.open(path, 'r') as wavefile:
+      assert wavefile.getnchannels() == 1
+      assert wavefile.getsampwidth() == 2
+      assert wavefile.getframerate() == SAMPLE_RATE
+
+      length = wavefile.getnframes()
+      return np.frombuffer(wavefile.readframes(length), dtype=np.int16).astype(np.float32) / (2**16/2)
+
   def load_sounds(self):
     self.loaded_sounds: dict[int, np.ndarray] = {}
 
     # Load all sounds
     for sound in sound_list:
       filename, play_count, volume = sound_list[sound]
+      self.loaded_sounds[sound] = self.load_wav(BASEDIR + "/openpilot/selfdrive/assets/sounds/" + filename)
 
-      with wave.open(BASEDIR + "/openpilot/selfdrive/assets/sounds/" + filename, 'r') as wavefile:
-        assert wavefile.getnchannels() == 1
-        assert wavefile.getsampwidth() == 2
-        assert wavefile.getframerate() == SAMPLE_RATE
+    self.voice_sounds: dict[str, np.ndarray] = {}
+    if os.path.isdir(VOICE_DIR):
+      for filename in sorted(os.listdir(VOICE_DIR)):
+        if filename.endswith(".wav"):
+          try:
+            self.voice_sounds[filename[:-4]] = self.load_wav(VOICE_DIR + filename)
+          except (AssertionError, wave.Error):
+            cloudlog.exception(f"soundd: skipping unusable voice clip {filename}")
 
-        length = wavefile.getnframes()
-        self.loaded_sounds[sound] = np.frombuffer(wavefile.readframes(length), dtype=np.int16).astype(np.float32) / (2**16/2)
+  def sound_data(self, alert: int) -> np.ndarray:
+    return self.refuse_sound if alert == AudibleAlert.refuse else self.loaded_sounds[alert]
 
   def get_sound_data(self, frames): # get "frames" worth of data from the current alert sound, looping when required
 
@@ -114,7 +135,7 @@ class Soundd(QuietMode):
 
     if self.should_play_sound(self.current_alert):
       num_loops = sound_list[self.current_alert][1]
-      sound_data = self.loaded_sounds[self.current_alert]
+      sound_data = self.sound_data(self.current_alert)
       written_frames = 0
 
       current_sound_frame = self.current_sound_frame % len(sound_data)
@@ -140,8 +161,8 @@ class Soundd(QuietMode):
       cloudlog.warning(f"soundd stream over/underflow: {status}")
     data_out[:frames, 0] = self.get_sound_data(frames)
 
-  def update_alert(self, new_alert):
-    current_alert_played_once = self.current_alert == AudibleAlert.none or self.current_sound_frame >= len(self.loaded_sounds[self.current_alert])
+  def update_alert(self, new_alert, alert_type: str = ""):
+    current_alert_played_once = self.current_alert == AudibleAlert.none or self.current_sound_frame >= len(self.sound_data(self.current_alert))
     # let looping sounds finish the current loop instead of cutting off mid tone
     if new_alert == AudibleAlert.none and self.current_alert != AudibleAlert.none and sound_list[self.current_alert][1] is None:
       if current_alert_played_once:
@@ -155,13 +176,15 @@ class Soundd(QuietMode):
       if new_alert in RAMP_ALERTS:
         self.ramp_start_volume = self.current_volume
         self.ramp_start_time = time.monotonic()
+      if new_alert == AudibleAlert.refuse:  # alert_type is "<eventName>/<eventType>"
+        self.refuse_sound = self.voice_sounds.get(alert_type.split("/")[0], self.loaded_sounds[AudibleAlert.refuse])
       self.current_alert = new_alert
       self.current_sound_frame = 0
 
   def get_audible_alert(self, sm):
     if sm.updated['selfdriveState']:
       new_alert = sm['selfdriveState'].alertSound.raw
-      self.update_alert(new_alert)
+      self.update_alert(new_alert, sm['selfdriveState'].alertType)
     elif check_selfdrive_timeout_alert(sm):
       self.update_alert(AudibleAlert.warningImmediateSystem)
       self.selfdrive_timeout_alert = True
