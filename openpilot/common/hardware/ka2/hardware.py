@@ -97,8 +97,13 @@ class HardwareKa2(HardwareBase):
     # big cores 5-7 offline and Mali at 300 MHz while offroad
     for i in range(5, 8):
       sudo_write('0' if powersave_enabled else '1', f'/sys/devices/system/cpu/cpu{i}/online')
-    for n in ('0', '4'):
-      sudo_write('ondemand' if powersave_enabled else 'performance', f'/sys/devices/system/cpu/cpufreq/policy{n}/scaling_governor')
+    # RK3588 has three clusters: A55 0-3 (policy0), A76 4-5 (policy4) and A76 6-7 (policy6). modeld and
+    # dmonitoringmodeld are pinned to core 7, so policy6 must be set too, after its cores come back online
+    for n in ('0', '4', '6'):
+      try:
+        sudo_write('ondemand' if powersave_enabled else 'performance', f'/sys/devices/system/cpu/cpufreq/policy{n}/scaling_governor')
+      except OSError:
+        pass  # all of the cluster's cores are offline (offroad): nothing to set
 
     if os.path.isfile(f"{GPU_DEVFREQ}/governor"):
       if powersave_enabled:
