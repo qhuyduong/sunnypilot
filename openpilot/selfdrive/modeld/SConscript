@@ -28,7 +28,8 @@ if arch == 'comma_arm64':
   tg_flags = 'DEV=QCOM IMAGE=1 FLOAT16=1 NOLOCALS=1 JIT_BATCH_SIZE=0 OPENPILOT_HACKS=1'
 elif arch == 'ka2_arm64':
   # Mali-G610 through OpenCL (libmali or rusticl/panfrost); image2d + fp16 are supported
-  tg_flags = 'DEV=CL IMAGE=1 FLOAT16=1 JIT_BATCH_SIZE=0'
+  # BEAM=2 searches kernel schedules on the GPU at compile time (cached by tinygrad): supercombo 48 -> 28 ms on the Mali-G610
+  tg_flags = 'DEV=CL IMAGE=1 FLOAT16=1 JIT_BATCH_SIZE=0 BEAM=2'
 else:
   # JIT=2 disables graph batching, which produces incorrect outputs after buffers change.
   # Use Apple's clang for the CPU helper runtime without requiring libLLVM.
