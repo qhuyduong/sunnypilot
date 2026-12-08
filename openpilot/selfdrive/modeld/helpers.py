@@ -2,7 +2,7 @@ import sys
 import time
 from pathlib import Path
 
-from openpilot.common.hardware import AGNOS
+from openpilot.common.hardware import AGNOS, KA2
 from openpilot.common.hardware.usb import CHESTNUT_USB_PRODUCT, USB_DEVICES_PATH, is_chestnut_usb_id
 
 MODELS_DIR = Path(__file__).resolve().parent / 'models'
@@ -14,7 +14,9 @@ def modeld_pkl_path(chestnut: bool):
 
 def load_oob(path, chestnut=False):
   from tinygrad import Context
-  device = 'USB+AMD:LLVM' if chestnut else 'QCOM' if AGNOS else 'METAL' if sys.platform == 'darwin' else 'CPU:LLVM'
+  # the KA2's models are compiled for its Mali GPU through OpenCL (selfdrive/modeld/SConscript): their weights must be
+  # loaded there too, or the kernels run on empty buffers and every output is zero
+  device = 'USB+AMD:LLVM' if chestnut else 'QCOM' if AGNOS else 'CL' if KA2 else 'METAL' if sys.platform == 'darwin' else 'CPU:LLVM'
   with Context(DEV=device):
     from tinygrad_repo.examples.openpilot.helpers import load_pickle
     return load_pickle(path, out_of_band=True)
