@@ -11,3 +11,15 @@ if [ -z "$AGNOS_VERSION" ]; then
 fi
 
 export STAGING_ROOT="/data/safe_staging"
+
+# run with the repo's locked dependencies (.venv); OS-only modules (dbus, bluezero, msgpack)
+# come from /usr/local/venv via a .pth fallback inside .venv
+VENV_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/.venv"
+if [ -f "$VENV_DIR/bin/activate" ]; then
+  source "$VENV_DIR/bin/activate"
+fi
+
+# web UI stream (system/ui/lib/web_remote.py): lighter for viewing through a Cloudflare tunnel
+export WEB_REMOTE_QUALITY=50   # JPEG quality (default 75)
+export WEB_REMOTE_FPS=15       # stream rate (default: the UI's 30)
+export WEB_REMOTE_INFLIGHT=3   # unacked frames per viewer (default 6); fewer = less lag on a slow link
