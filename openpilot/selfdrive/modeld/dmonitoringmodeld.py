@@ -42,6 +42,7 @@ class ModelState:
     self.tensor_inputs = {k: Tensor(v, device=self.DEV).realize() for k,v in self.numpy_inputs.items()}
     self.calib_host = Tensor(self.numpy_inputs['calib'], device='NPY')._buffer()
     self._blob_cache : dict[int, Tensor] = {}
+    self._frame_dev: Tensor | None = None
     self.model_run = jits['run']
     self.outputs = {name: Tensor(np.zeros(shape, dtype=dtype), device=device).realize() for name, (shape, dtype, device) in jits['output_specs'].items()}
     with open(MODELS_DIR / f'dm_warp_{cam_w}x{cam_h}_tinygrad.pkl', "rb") as f:
@@ -53,13 +54,25 @@ class ModelState:
     t1 = time.perf_counter()
     self.tensor_inputs['calib']._buffer().copy_from(self.calib_host)
 
-    ptr = np.frombuffer(buf.data, dtype=np.uint8).ctypes.data
-    # There is a ringbuffer of imgs, just cache tensors pointing to all of them
-    if ptr not in self._blob_cache:
-      self._blob_cache[ptr] = Tensor.from_blob(ptr, (self.frame_buf_params[3],), dtype='uint8', device=self.DEV)
+    if self.DEV == 'CL':
+      # OpenCL (KA2's Mali GPU) can't read the camera buffer in place: a tensor wrapping its host pointer gives the warp
+      # an empty image, so every frame looks the same to the model. Copy each frame into a GPU buffer instead.
+      if self._frame_dev is None:
+        self._frame_np = np.zeros(self.frame_buf_params[3], dtype=np.uint8)
+        self._frame_host = Tensor(self._frame_np, device='NPY')._buffer()
+        self._frame_dev = Tensor.empty(self.frame_buf_params[3], dtype='uint8', device=self.DEV).realize()
+      np.copyto(self._frame_np, np.frombuffer(buf.data, dtype=np.uint8, count=self.frame_buf_params[3]))
+      self._frame_dev._buffer().copy_from(self._frame_host)
+      input_frame = self._frame_dev
+    else:
+      ptr = np.frombuffer(buf.data, dtype=np.uint8).ctypes.data
+      # There is a ringbuffer of imgs, just cache tensors pointing to all of them
+      if ptr not in self._blob_cache:
+        self._blob_cache[ptr] = Tensor.from_blob(ptr, (self.frame_buf_params[3],), dtype='uint8', device=self.DEV)
+      input_frame = self._blob_cache[ptr]
 
     self.warp_inputs_np['transform'][:] = transform[:]
-    self.tensor_inputs['input_img'] = self.image_warp(input_frame=self._blob_cache[ptr], M_inv=self.warp_inputs['transform'])
+    self.tensor_inputs['input_img'] = self.image_warp(input_frame=input_frame, M_inv=self.warp_inputs['transform'])
 
     self.model_run(output_buffers=self.outputs, **self.tensor_inputs)
     output = self.outputs['outputs'].numpy().astype(np.float32).reshape(-1)
