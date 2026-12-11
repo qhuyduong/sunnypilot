@@ -19,6 +19,7 @@ from setproctitle import setproctitle
 
 import openpilot.cereal.messaging as messaging
 from openpilot.common.hardware import COMMA_HARDWARE, KA2
+from openpilot.common.hardware.ka2 import MODEL_X_OFFSET_PIX
 from openpilot.selfdrive.modeld.helpers import chestnut_present, wait_for_chestnut
 from openpilot.cereal import log
 from opendbc.car.structs import car
@@ -366,6 +367,7 @@ def main(demo=False):
   model_transform_extra = np.zeros((3, 3), dtype=np.float32)
   model_transform_light = np.zeros((3, 3), dtype=np.float32)
   live_calib_seen = False
+  x_offset_pix = MODEL_X_OFFSET_PIX if KA2 else 0.0
   buf_main, buf_extra = None, None
   meta_main = FrameMeta()
   meta_extra = FrameMeta()
@@ -439,8 +441,8 @@ def main(demo=False):
       device_from_calib_euler = np.array(sm["extrinsicsCalibration"].rpyCalib, dtype=np.float32)
       dc = DEVICE_CAMERAS[(str(sm['deviceState'].deviceType), str(sm['narrowRoadCameraState'].sensor))]
       main_intrinsics = dc.wide_road.intrinsics if main_wide_camera else dc.narrow_road.intrinsics
-      model_transform_main = get_warp_matrix(device_from_calib_euler, main_intrinsics, False).astype(np.float32)
-      model_transform_extra = get_warp_matrix(device_from_calib_euler, dc.wide_road.intrinsics, True).astype(np.float32)
+      model_transform_main = get_warp_matrix(device_from_calib_euler, main_intrinsics, False, x_offset_pix=x_offset_pix).astype(np.float32)
+      model_transform_extra = get_warp_matrix(device_from_calib_euler, dc.wide_road.intrinsics, True, x_offset_pix=x_offset_pix).astype(np.float32)
       model_transform_main, model_transform_extra = camera_offset_helper.update(model_transform_main, model_transform_extra, sm, main_wide_camera)
       model_transform_light = get_light_warp_matrix(device_from_calib_euler, main_intrinsics)
       live_calib_seen = True

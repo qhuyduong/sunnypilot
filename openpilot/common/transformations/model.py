@@ -62,9 +62,14 @@ calib_from_medmodel = np.linalg.inv(medmodel_frame_from_calib_frame[:, :3])
 calib_from_sbigmodel = np.linalg.inv(sbigmodel_frame_from_calib_frame[:, :3])
 
 # This function is verified to give similar results to xx.uncommon.utils.transform_img
-def get_warp_matrix(device_from_calib_euler: np.ndarray, intrinsics: np.ndarray, bigmodel_frame: bool = False) -> np.ndarray:
+def get_warp_matrix(device_from_calib_euler: np.ndarray, intrinsics: np.ndarray, bigmodel_frame: bool = False,
+                    *, x_offset_pix: float = 0.0, y_offset_pix: float = 0.0) -> np.ndarray:
   calib_from_model = calib_from_sbigmodel if bigmodel_frame else calib_from_medmodel
   device_from_calib = rot_from_euler(device_from_calib_euler)
   camera_from_calib = intrinsics @ view_frame_from_device_frame @ device_from_calib
   warp_matrix: np.ndarray = camera_from_calib @ calib_from_model
+  if x_offset_pix != 0.0 or y_offset_pix != 0.0:
+    # the warp samples the camera frame at warp_matrix @ [x, y, 1] for each model pixel (x, y): shifting the model
+    # pixel coordinates first shifts the whole model input
+    warp_matrix = warp_matrix @ np.array([[1.0, 0.0, x_offset_pix], [0.0, 1.0, y_offset_pix], [0.0, 0.0, 1.0]])
   return warp_matrix
