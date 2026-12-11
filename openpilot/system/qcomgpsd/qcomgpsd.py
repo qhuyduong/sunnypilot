@@ -7,12 +7,16 @@ import itertools
 import math
 import time
 import datetime
+import shutil
+import subprocess
+from multiprocessing import Process, Event
 from typing import NoReturn
 from struct import unpack_from, calcsize, pack
 
 from openpilot.cereal import log
 import openpilot.cereal.messaging as messaging
 from openpilot.common.gpio import gpio_init, gpio_set
+from openpilot.common.hardware import KA2
 from openpilot.common.utils import retry
 from openpilot.common.time_helpers import system_time_valid
 from openpilot.common.hardware.comma.pins import GPIO
@@ -88,8 +92,17 @@ def try_setup_logs(diag, logs):
 AT_PORT = "/dev/modem_at0"
 AT_LOCK = "/dev/shm/modem.lock"  # shared with modem.py and LPA
 
+# Qualcomm XTRA assistance data (satellite orbits), injected on the KA2 for a faster first fix. Ported from bukapilot.
+ASSIST_DATA_FILE = '/tmp/xtra3grc.bin'
+ASSIST_DATA_FILE_DOWNLOAD = ASSIST_DATA_FILE + '.download'
+ASSISTANCE_URL = 'http://xtrapath3.izatcloud.net/xtra3grc.bin'
+
+
 @retry(attempts=5, delay=1.0)
 def at_cmd(cmd: str) -> str:
+  if KA2:
+    # the KA2's Quectel EC25 is managed by ModemManager (run with --debug, which allows raw AT commands)
+    return subprocess.check_output(["mmcli", "-m", "any", "--timeout", "30", f"--command={cmd}"], encoding='utf8')
   with os.fdopen(os.open(AT_LOCK, os.O_CREAT | os.O_RDWR, 0o666), "r+") as lock:
     fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
     with Serial(AT_PORT, baudrate=115200, timeout=5) as ser:
@@ -111,7 +124,8 @@ def gps_enabled() -> bool:
   return "QGPS: 1" in at_cmd("AT+QGPS?")
 
 @retry(attempts=5, delay=1.0)
-def setup_quectel(diag: ModemDiag):
+def setup_quectel(diag: ModemDiag) -> bool:
+  assisted = False
   # enable OEMDRE in the NV
   # TODO: it has to reboot for this to take effect
   DIAG_NV_READ_F = 38
@@ -124,6 +138,9 @@ def setup_quectel(diag: ModemDiag):
 
   if gps_enabled():
     at_cmd("AT+QGPSEND")
+
+  if KA2:
+    assisted = setup_assistance()
 
   # disable DPO power savings for more accuracy
   at_cmd("AT+QGPSCFG=\"dpoenable\",0")
@@ -155,6 +172,58 @@ def setup_quectel(diag: ModemDiag):
     GPSDIAG_OEM_DRE_ON,
     0,0
   ))
+  return assisted
+
+
+def download_assistance():
+  import requests
+  try:
+    response = requests.get(ASSISTANCE_URL, timeout=5, stream=True)
+    with open(ASSIST_DATA_FILE_DOWNLOAD, 'wb') as fp:
+      for chunk in response.iter_content(chunk_size=8192):
+        fp.write(chunk)
+        if fp.tell() > 1e5:
+          cloudlog.error("Qcom assistance data larger than expected")
+          return
+    os.rename(ASSIST_DATA_FILE_DOWNLOAD, ASSIST_DATA_FILE)
+  except requests.exceptions.RequestException:
+    cloudlog.exception("Failed to download assistance file")
+
+
+def downloader_loop(event):
+  if os.path.exists(ASSIST_DATA_FILE):
+    os.remove(ASSIST_DATA_FILE)
+  alt_path = os.getenv("QCOM_ALT_ASSISTANCE_PATH", None)
+  if alt_path is not None and os.path.exists(alt_path):
+    shutil.copyfile(alt_path, ASSIST_DATA_FILE)
+  try:
+    while not os.path.exists(ASSIST_DATA_FILE) and not event.is_set():
+      download_assistance()
+      event.wait(timeout=10)
+  except KeyboardInterrupt:
+    pass
+
+
+@retry(attempts=5, delay=0.2, ignore_failure=True)
+def inject_assistance():
+  subprocess.check_output(["mmcli", "-m", "any", "--timeout", "30", f"--location-inject-assistance-data={ASSIST_DATA_FILE}"],
+                          stderr=subprocess.PIPE)
+  cloudlog.info("successfully loaded assistance data")
+
+
+def setup_assistance() -> bool:
+  """KA2: allow a hot start and inject XTRA data if it has been downloaded. True once injected."""
+  if "GPS_COLD_START" in os.environ:
+    at_cmd("AT+QGPSDEL=0")  # deletes all assistance
+  else:
+    at_cmd("AT+QGPSDEL=1")  # allow the module to hot start
+  at_cmd("AT+QGPSXTRA=1")
+  at_cmd("AT+QGPSSUPLURL=\"NULL\"")
+  if os.path.exists(ASSIST_DATA_FILE):
+    inject_assistance()
+    os.remove(ASSIST_DATA_FILE)
+    return True
+  return False
 
 
 def teardown_quectel(diag):
@@ -166,7 +235,7 @@ def teardown_quectel(diag):
 
 def wait_for_modem():
   cloudlog.warning("waiting for modem to come up")
-  while not os.path.exists(AT_PORT):
+  while not KA2 and not os.path.exists(AT_PORT):
     time.sleep(0.5)
   # wait until the modem GNSS subsystem responds
   while True:
@@ -194,12 +263,22 @@ def main() -> NoReturn:
 
   unpack_position, _ = dict_unpacker(position_report)
 
+  if KA2:
+    stop_download_event = Event()
+    assist_fetch_proc = Process(target=downloader_loop, args=(stop_download_event,))
+    assist_fetch_proc.start()
+
   wait_for_modem()
 
   def cleanup(sig, frame):
     cloudlog.warning("caught sig disabling quectel gps")
 
-    gpio_set(GPIO.GNSS_PWR_EN, False)
+    if KA2:
+      stop_download_event.set()
+      assist_fetch_proc.kill()
+      assist_fetch_proc.join()
+    else:
+      gpio_set(GPIO.GNSS_PWR_EN, False)  # comma's GNSS power pin; that number is something else on the KA2
     try:
       teardown_quectel(diag)
       cloudlog.warning("quectel cleanup done")
@@ -212,14 +291,19 @@ def main() -> NoReturn:
 
   # connect to modem
   diag = ModemDiag()
-  setup_quectel(diag)
+  want_assistance = KA2 and not setup_quectel(diag)
   cloudlog.warning("quectel setup done")
-  gpio_init(GPIO.GNSS_PWR_EN, True)
-  gpio_set(GPIO.GNSS_PWR_EN, True)
+  if not KA2:
+    gpio_init(GPIO.GNSS_PWR_EN, True)
+    gpio_set(GPIO.GNSS_PWR_EN, True)
 
   pm = messaging.PubMaster(['qcomGnss', 'gpsLocation'])
 
   while 1:
+    if want_assistance and os.path.exists(ASSIST_DATA_FILE):
+      setup_quectel(diag)  # inject the XTRA data now that it has downloaded
+      want_assistance = False
+
     opcode, payload = diag.recv()
     if opcode != DIAG_LOG_F:
       cloudlog.error(f"Unhandled opcode: {opcode}")
