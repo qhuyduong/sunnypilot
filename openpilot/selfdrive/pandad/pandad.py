@@ -9,7 +9,7 @@ import subprocess
 from panda import Panda, PandaDFU, PandaProtocolMismatch, McuType, FW_PATH
 from openpilot.common.basedir import BASEDIR
 from openpilot.common.params import Params
-from openpilot.common.hardware import HARDWARE
+from openpilot.common.hardware import HARDWARE, KA2
 from openpilot.common.swaglog import cloudlog
 
 from openpilot.sunnypilot.selfdrive.pandad.rivian_long_flasher import flash_rivian_long
@@ -101,6 +101,7 @@ def main() -> None:
     cloudlog.exception("pandad.uncaught_exception")
 
   count = 0
+  dfu_reset_tried: set[str] = set()
   while not do_exit:
     try:
       cloudlog.event("pandad.flash_and_connect", count=count)
@@ -110,14 +111,27 @@ def main() -> None:
         HARDWARE.recover_internal_panda()
       count += 1
 
-      # Flash all Pandas in DFU mode
+      # Flash all Pandas in DFU mode.
+      # KA2: the panda sometimes powers up in the STM32's ROM DFU, and recovering right away erased a
+      # working app. Entering DFU doesn't damage the firmware, so first just leave DFU and boot what's
+      # already on flash; only erase and flash the bootstub if the panda comes back in DFU.
       for serial in PandaDFU.list():
-        cloudlog.info(f"Panda in DFU mode found, flashing recovery {serial}")
-        PandaDFU(serial).recover()
+        if KA2 and serial not in dfu_reset_tried:
+          dfu_reset_tried.add(serial)
+          cloudlog.warning(f"Panda in DFU mode found, leaving DFU without erasing {serial}")
+          try:
+            PandaDFU(serial).reset()
+          except Exception:
+            cloudlog.exception("pandad.dfu_reset_failed")
+        else:
+          dfu_reset_tried.discard(serial)
+          cloudlog.info(f"Panda in DFU mode found, flashing recovery {serial}")
+          PandaDFU(serial).recover()
         time.sleep(1)
 
       panda_serials = Panda.list()
       if len(panda_serials):
+        dfu_reset_tried.clear()
         # custom flasher for xnor's Rivian Longitudinal Upgrade Kit
         flash_rivian_long(panda_serials)
         # find the internal supported panda (e.g. skip external Black Panda)
