@@ -154,3 +154,24 @@ class TestVCruiseHelper(OpenpilotTestCase):
       self.enable(float(v_ego))
       assert V_CRUISE_INITIAL <= self.v_cruise_helper.v_cruise_kph <= V_CRUISE_MAX
       assert self.v_cruise_helper.v_cruise_initialized
+
+  def test_resume_after_main_cruise_toggle(self):
+    """
+    Asserts resume restores the last set speed after main cruise is turned off and on, while set re-initializes.
+    """
+
+    self.v_cruise_helper.initialize_v_cruise(car.CarState(vEgo=float(60 * CV.KPH_TO_MS)), V_CRUISE_INITIAL)
+    self.v_cruise_helper.update_v_cruise(car.CarState(cruiseState={"available": True}), enabled=True, is_metric=True)
+    assert self.v_cruise_helper.v_cruise_kph == 60
+
+    self.reset_cruise_speed_state()
+    assert not self.v_cruise_helper.v_cruise_initialized
+    self.v_cruise_helper.update_v_cruise(car.CarState(cruiseState={"available": True}), enabled=False, is_metric=True)
+
+    resume = car.CarState(vEgo=float(10 * CV.KPH_TO_MS), buttonEvents=[ButtonEvent(type=ButtonType.accelCruise, pressed=False)])
+    self.v_cruise_helper.initialize_v_cruise(resume, V_CRUISE_INITIAL)
+    assert self.v_cruise_helper.v_cruise_kph == 60
+
+    set_speed = car.CarState(vEgo=float(10 * CV.KPH_TO_MS), buttonEvents=[ButtonEvent(type=ButtonType.decelCruise, pressed=False)])
+    self.v_cruise_helper.initialize_v_cruise(set_speed, V_CRUISE_INITIAL)
+    assert self.v_cruise_helper.v_cruise_kph == V_CRUISE_INITIAL
